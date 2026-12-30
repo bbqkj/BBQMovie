@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>数据落盘保险 - M3U8 播放器</title>
+    <style>
+        :root {
+            --bg: #0f0f12;
+            --card: #191921;
+            --card2: #20202a;
+            --line: rgba(255, 255, 255, .09);
+            --text: #eceaf2;
+            --dim: #9a96a8;
+            --accent: #ff4757;
+            --ok: #34d399;
+            --warn: #fbbf24;
+            --bad: #f87171;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; padding: 28px 20px 60px;
+            background: radial-gradient(1200px 600px at 50% -10%, #1d1d28, var(--bg));
+            color: var(--text);
+            font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+        }
+        .wrap { max-width: 900px; margin: 0 auto; }
+        h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: .5px; }
+        .sub { color: var(--dim); font-size: 13px; margin-bottom: 22px; }
+        .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 18px 16px; margin-bottom: 16px; }
+        .card h2 { font-size: 14px; margin: 0 0 12px; color: var(--dim); font-weight: 600; letter-spacing: .4px; }
+        .row { display: flex; flex-wrap: wrap; gap: 10px 26px; }
+        .kv { min-width: 150px; }
+        .kv .k { color: var(--dim); font-size: 12px; }
+        .kv .v { font-size: 15px; font-variant-numeric: tabular-nums; }
+        .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+        .dot.on { background: var(--ok); box-shadow: 0 0 8px rgba(52, 211, 153, .8); }
+        .dot.off { background: var(--bad); box-shadow: 0 0 8px rgba(248, 113, 113, .7); }
+        .btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+        button {
+            font: inherit; color: var(--text); background: var(--card2);
+            border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; cursor: pointer;
+            transition: .15s;
+        }
+        button:hover { border-color: rgba(255, 255, 255, .28); transform: translateY(-1px); }
+        button.primary { background: linear-gradient(135deg, #ff4757, #ff7a3d); border: 0; color: #fff; font-weight: 600; }
+        button.danger { color: var(--bad); border-color: rgba(248, 113, 113, .35); }
+        button.ghost { background: transparent; }
+        button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+        .hint { color: var(--dim); font-size: 12px; margin-top: 10px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+        th { color: var(--dim); font-weight: 500; font-size: 12px; }
+        td.mono { font-variant-numeric: tabular-nums; color: #c9c5d8; }
+        .empty { color: var(--dim); padding: 14px 4px; font-size: 13px; }
+        #log { white-space: pre-wrap; font: 12px/1.6 ui-monospace, Consolas, monospace; color: #bdb8cc; max-height: 180px; overflow: auto; }
+        code { background: rgba(255,255,255,.06); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <h1>数据落盘保险</h1>
+    <div class="sub">播放器的收藏 / 观看历史 / 剧集缓存 / 自定义片库都存在浏览器 localStorage 里。这一页管的是同一份数据的磁盘副本。</div>
+
+    <div class="card">
+        <h2>备份服务</h2>
+        <div class="row">
+            <div class="kv"><div class="k">状态</div><div class="v"><span class="pill"><span class="dot" id="dot"></span><span id="svcState">检测中…</span></span></div></div>
+            <div class="kv"><div class="k">最近备份</div><div class="v" id="lastAt">—</div></div>
+            <div class="kv"><div class="k">磁盘剩余</div><div class="v" id="freeMB">—</div></div>
+            <div class="kv"><div class="k">快照数量</div><div class="v" id="snapCount">—</div></div>
+            <div class="kv"><div class="k">屏幕状态</div><div class="v" id="screenState">—</div></div>
+        </div>
+        <div class="hint" id="svcHint"></div>
+    </div>
+
+    <div class="card">
+        <h2>数据概况</h2>
+        <div class="row">
+            <div class="kv"><div class="k">磁盘备份里</div><div class="v" id="diskCounts">—</div></div>
+            <div class="kv"><div class="k">当前浏览器里</div><div class="v" id="localCounts">—</div></div>
+        </div>
+        <div class="btns">
+            <button class="primary" id="btnBackup">立即备份到磁盘</button>
+            <button id="btnRestore">用磁盘备份恢复浏览器</button>
+            <button class="ghost" id="btnDownload">下载快照 JSON（可导入配置）</button>
+        </div>
+        <div class="hint">恢复会覆盖浏览器里同名的数据键，恢复完需要刷新页面。<br>
+            这里的「恢复」是全量（连缓存一起）；下载的快照 JSON 也能在播放页 / 首页的「数据备份 → 导入配置」里用，那时只导入配置项。</div>
+    </div>
+
+    <div class="card">
+        <h2>历史快照（最近 40 份）</h2>
+        <div id="snaps"></div>
+    </div>
+
+    <div class="card">
+        <h2>操作记录</h2>
+        <div id="log">—</div>
+        <div class="btns">
+            <button class="danger" id="btnClear">清空磁盘备份</button>
+        </div>
+        <div class="hint">清空后不会自动恢复任何数据；下一次打开播放页会重新建立基线。</div>
+    </div>
+</div>
+
+<script>
+(function () {
+    var API = '/api/persist';
+    var PREFIXES = ['iePlayer_', 'home_'];
+    var SKIP = { 'iePlayer_persistMeta': 1 };
+    var $ = function (id) { return document.getElementById(id); };
+    var logLines = [];
+
+    function log(msg) {
+        var t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+        logLines.unshift('[' + t + '] ' + msg);
+        if (logLines.length > 60) logLines.pop();
+        $('log').textContent = logLines.join('\n');
+    }
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+        });
+    }
+    function isWatched(k) {
+        if (!k || SKIP[k]) return false;
+        for (var i = 0; i < PREFIXES.length; i++) if (k.indexOf(PREFIXES[i]) === 0) return true;
+        return false;
+    }
+    function countsOf(obj) {
+        function len(k) {
+            if (!obj || !(k in obj)) return -1;
+            try { var v = JSON.parse(obj[k]); return Array.isArray(v) ? v.length : 0; } catch (e) { return -1; }
+        }
+        return { playHistory: len('iePlayer_playHistory'), favorites: len('iePlayer_favorites'), customLibrary: len('iePlayer_customLibrary') };
+    }
+    function fmtCounts(c) {
+        if (!c) return '—';
+        var p = [];
+        if (c.favorites >= 0) p.push('收藏 ' + c.favorites);
+        if (c.playHistory >= 0) p.push('历史 ' + c.playHistory);
+        if (c.customLibrary > 0) p.push('片库 ' + c.customLibrary);
+        if (c.keys) p.push('共 ' + c.keys + ' 键');
+        return p.join(' / ') || '空';
+    }
+    function localSnapshot() {
+        var out = {};
+        try {
+            for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i);
+                if (!isWatched(k)) continue;
+                var v = localStorage.getItem(k);
+                if (v !== null) out[k] = v;
+            }
+        } catch (e) {}
+        return out;
+    }
+    function api(path, opts) {
+        return fetch(API + path, Object.assign({ cache: 'no-store' }, opts || {})).then(function (r) {
+            return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error ? j.error : ('HTTP ' + r.status)); return j; },
+                function () { throw new Error('HTTP ' + r.status); });
+        });
+    }
+    function refresh() {
+        return api('/status').then(function (st) {
+            $('dot').className = 'dot on';
+            $('svcState').textContent = '运行中';
+            $('lastAt').textContent = st.latest && st.latest.savedAt ? st.latest.savedAt.replace('T', ' ') : '还没有备份';
+            $('freeMB').textContent = st.freeMB >= 0 ? st.freeMB + ' MB' : '未知';
+            $('snapCount').textContent = st.snapshotCount;
+            // 屏幕状态：播放页的「熄屏自动暂停」就是靠这份判定（DDC/CI + 锁屏 + 显示通知）
+            var sc = st.screen || {};
+            var ddc = sc.ddc || {};
+            var bits2 = [];
+            bits2.push(sc.off ? '🌙 熄屏/锁屏（播放页会自动暂停）' : '🖥 亮屏');
+            if (sc.locked === true) bits2.push('已锁屏');
+            if (sc.display === 0) bits2.push('显示器已关');
+            if (typeof ddc.onCount === 'number') {
+                bits2.push('DDC ' + ddc.onCount + '/' + ((ddc.monitors || []).length) + ' 块亮着');
+            } else if (ddc.supported === false) {
+                bits2.push('DDC 不可用');
+            }
+            $('screenState').textContent = bits2.join('　');
+            $('svcHint').textContent = '数据目录：' + st.dataDir + '　|　服务版本 ' + st.version +
+                (st.latest && st.latest.href ? '　|　最近来源：' + st.latest.page + ' · ' + st.latest.href : '');
+            $('diskCounts').textContent = fmtCounts(st.latest && st.latest.counts);
+            var lc = countsOf(localSnapshot());
+            $('localCounts').textContent = fmtCounts({ favorites: lc.favorites, playHistory: lc.playHistory, customLibrary: lc.customLibrary, keys: Object.keys(localSnapshot()).length });
+
+            var rows = st.snapshots || [];
+            if (!rows.length) {
+                $('snaps').innerHTML = '<div class="empty">还没有快照。点上面的「立即备份到磁盘」。</div>';
+            } else {
+                $('snaps').innerHTML = '<table><thead><tr><th>时间</th><th>大小</th><th>文件</th><th></th></tr></thead><tbody>' +
+                    rows.map(function (s) {
+                        return '<tr><td class="mono">' + esc(s.mtime.replace('T', ' ')) + '</td><td class="mono">' +
+                            (s.bytes / 1024).toFixed(1) + ' KB</td><td class="mono" style="color:#8a8598">' + esc(s.name) +
+                            '</td><td style="text-align:right"><button class="ghost" data-restore="' + esc(s.name) + '">恢复这一份</button></td></tr>';
+                    }).join('') + '</tbody></table>';
+            }
+            if (st.lastError && st.lastError.msg) log('服务端提示：' + st.lastError.msg);
+        }).catch(function (e) {
+            $('dot').className = 'dot off';
+            $('svcState').textContent = '未连接';
+            $('svcHint').textContent = '连不上备份服务：' + e.message + '。请确认 persist_server.py 在运行（端口 19998）。';
+        });
+    }
+
+    $('btnBackup').onclick = function () {
+        var data = localSnapshot();
+        if (!Object.keys(data).length) { log('浏览器里没有可备份的数据'); return; }
+        $('btnBackup').disabled = true;
+        api('/snapshot', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clientId: 'manual', page: 'persist', reason: 'manual', href: location.href, data: data })
+        }).then(function (j) {
+            log(j.wrote ? ('已备份：' + fmtCounts(j.counts)) : '内容与磁盘一致，无需重复写入');
+            return refresh();
+        }).catch(function (e) { log('备份失败：' + e.message); })
+            .then(function () { $('btnBackup').disabled = false; });
+    };
+
+    function doRestore(name) {
+        var url = API + '/snapshot' + (name ? '?name=' + encodeURIComponent(name) : '');
+        fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (snap) {
+            if (!snap || !snap.data || !Object.keys(snap.data).length) { log('这份备份是空的，没有可恢复内容'); return; }
+            var n = 0;
+            Object.keys(snap.data).forEach(function (k) {
+                if (!isWatched(k)) return;
+                try { localStorage.setItem(k, snap.data[k]); n++; } catch (e) {}
+            });
+            log('已写入 ' + n + ' 个数据键（备份时间 ' + (snap.savedAt || '?') + '），刷新页面后生效');
+            if (confirm('已恢复 ' + n + ' 个数据键，现在刷新页面？')) location.reload();
+            refresh();
+        }).catch(function (e) { log('恢复失败：' + e.message); });
+    }
+
+    $('btnRestore').onclick = function () {
+        if (!confirm('用磁盘上的最新备份覆盖浏览器里的数据？\n（收藏/历史等会被磁盘版本覆盖）')) return;
+        doRestore('');
+    };
+    $('snaps').addEventListener('click', function (ev) {
+        var b = ev.target.closest('button[data-restore]');
+        if (!b) return;
+        if (!confirm('用『' + b.getAttribute('data-restore') + '』覆盖浏览器数据？')) return;
+        doRestore(b.getAttribute('data-restore'));
+    });
+    $('btnDownload').onclick = function () {
+        fetch(API + '/snapshot', { cache: 'no-store' }).then(function (r) { return r.blob(); }).then(function (blob) {
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'm3u8-persist-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '') + '.json';
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+            setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+            log('已下载备份文件');
+        }).catch(function (e) { log('下载失败：' + e.message); });
+    };
+    $('btnClear').onclick = function () {
+        if (!confirm('清空磁盘备份？历史快照也会一起删掉，此操作不可撤销。')) return;
+        if (!confirm('再确认一次：真的清空磁盘备份？')) return;
+        api('/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+            .then(function () { log('磁盘备份已清空'); return refresh(); })
+            .catch(function (e) { log('清空失败：' + e.message); });
+    };
+
+    refresh();
+    setInterval(refresh, 15000);
+})();
+</script>
+</body>
+</html>
