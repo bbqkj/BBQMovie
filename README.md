@@ -291,4 +291,4 @@ http://127.0.0.1/
 
 ## License
 
-[Apache License 2.0 ](LICENSE) © 2026 BBQDy Contributors
+[Apache License 2.0 ](LICENSE) © 2026 BBQ Contributors
